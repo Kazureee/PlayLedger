@@ -163,45 +163,85 @@ const TOK = [
   "#2a9ec4",
 ];
 const card = (p, i, c) =>
-  `<div class="c r pl ${c}" style="border-left-color:${TOK[i]}"><b>${esc(p.n)}${p.n === (S.banker || S.pl[0].n) ? " <small>Banker</small>" : ""}</b><b>${p.out ? "Bankrupt" : "$" + p.m}</b></div>`;
+  `<div class="c r pl ${c} ${last[i] !== undefined && last[i] !== p.m ? "bump" : ""}" style="border-left-color:${TOK[i]}"><b><span class="token" style="background:${TOK[i]}">${["🎩", "🚗", "🐶", "🚢", "🐱", "👟", "🦖", "🐧"][i]}</span> ${esc(p.n)}${p.n === (S.banker || S.pl[0].n) ? " <small>Banker</small>" : ""}</b><b>${p.out ? "Bankrupt" : "$" + p.m}</b></div>`;
+let sec = "money",
+  last = {};
+const LIFE = 12 * 3600 * 1000;
+const expired = (r) => r && r.at && Date.now() - r.at > LIFE;
+function recent() {
+  try {
+    return JSON.parse(localStorage.getItem("recent")) || [];
+  } catch (e) {
+    return [];
+  }
+}
+function remember(n, code, drop) {
+  const l = recent().filter((r) => r.code !== code);
+  if (!drop) l.unshift({ n, code });
+  try {
+    localStorage.setItem("recent", JSON.stringify(l.slice(0, 3)));
+  } catch (e) {}
+}
+const fold = (id, title, body) =>
+  `<div class="c"><button class="fold" data-a="sec" data-t="${id}">${title} ${sec === id ? "−" : "+"}</button><div ${sec === id ? "" : "hidden"}>${body}</div></div>`;
 function draw() {
   if (S && me < 0) return;
+  auction();
   if (!S) {
     $("app").innerHTML =
-      `<div class="c"><input id="nm" placeholder="Your name" maxlength="16"><button class="p" data-a="create">Create room as banker</button></div><div class="c"><input id="cd" placeholder="Room code" maxlength="5"><button data-a="join">Join room</button></div>`;
+      `<div class="hero"><span>🎲</span><span>🏠</span><span>🎲</span><p>Cashless game night</p></div><div class="c"><input id="nm" placeholder="Your name" maxlength="16"><button class="p" data-a="create">Host a game</button><div class="g"><input id="cd" placeholder="Room code" maxlength="5"><button data-a="join">Join</button></div></div>` +
+      (recent().length
+        ? `<div class="c"><b>Recent rooms</b>${recent()
+            .map(
+              (r) =>
+                `<button data-a="rejoin" data-c="${esc(r.code)}" data-n="${esc(r.n)}">${esc(r.code)} as ${esc(r.n)}</button>`,
+            )
+            .join("")}</div>`
+        : "");
     return;
   }
   const keep = {};
   document
     .querySelectorAll("#app select,#app input")
     .forEach((e) => (keep[e.id] = e.value));
-  const tabs = [
-    "money",
-    "property",
-    ...(banker() ? ["banker"] : []),
-    "history",
-  ];
   const others = S.pl.map((p, i) => (p.out || i === me ? "" : one(i))).join("");
+  const icons = { money: "💵", property: "🏠", banker: "🏦", history: "📜" };
+  const tabs = Object.keys(icons).filter((t) => t !== "banker" || banker());
   const V = {
     money: () =>
       card(S.pl[me], me, "me") +
-      S.pl.map((p, i) => (i === me ? "" : card(p, i, ""))).join("") +
-      `<div class="c"><label>Pay to<select id="t">${others}<option value="-1">Bank</option></select></label><input id="am" type="number" inputmode="numeric" placeholder="Amount"><button class="p" data-a="send">Send money</button></div>`,
+      `<div class="grid">${S.pl.map((p, i) => (i === me ? "" : card(p, i, ""))).join("")}</div><div class="c"><div class="g"><select id="t" aria-label="Pay to">${others}<option value="-1">Bank</option></select><input id="am" type="number" inputmode="numeric" placeholder="Amount"></div><button class="p" data-a="send">Send money</button></div>`,
     property: () =>
       `<div class="c"><select id="pp">${P.map((p, i) => `<option value="${i}">${p.n}${S.pr[i] ? " (" + esc(name(S.pr[i].o)) + ")" : ""}</option>`).join("")}</select><div id="info"></div></div>`,
-    banker:
-      () => `<div class="c"><label>Player<select id="bp">${all()}</select></label><button class="p" data-a="go">Give $200 for GO</button><input id="ba" type="number" placeholder="Other amount"><div class="g"><button data-a="bpay">Give from bank</button><button data-a="bcol">Collect to bank</button></div></div>
-  <div class="c"><b>Chance and Community Chest</b><select id="dk"><option value="c">Chance</option><option value="x">Community Chest</option></select><input id="cr" type="number" inputmode="numeric" placeholder="Number rolled (3 to 18)"><p id="cv"></p><button class="p" data-a="card">Apply to selected player</button></div>
-  <div class="c"><b>Auction</b><select id="au">${P.map((p, i) => (S.pr[i] ? "" : `<option value="${i}">${p.n}</option>`)).join("")}</select><button data-a="astart">Start auction</button></div>
-  <div class="c"><button data-a="bust">Declare selected player bankrupt</button></div>`,
+    banker: () =>
+      `<label>Selected player<select id="bp">${all()}</select></label>` +
+      fold(
+        "money",
+        "Money",
+        `<button class="p" data-a="go">Give $200 for GO</button><input id="ba" type="number" placeholder="Other amount"><div class="g"><button data-a="bpay">Give</button><button data-a="bcol">Collect</button></div>`,
+      ) +
+      fold(
+        "card",
+        "Chance and Community Chest",
+        `<div class="g"><select id="dk"><option value="c">Chance</option><option value="x">Community Chest</option></select><input id="cr" type="number" inputmode="numeric" placeholder="3 to 18"></div><p id="cv"></p><button class="p" data-a="card">Apply card</button>`,
+      ) +
+      fold(
+        "auc",
+        "Auction",
+        `<select id="au">${P.map((p, i) => (S.pr[i] ? "" : `<option value="${i}">${p.n}</option>`)).join("")}</select><button class="p" data-a="astart">Start auction</button>`,
+      ) +
+      fold(
+        "room",
+        "Room",
+        `<button data-a="bust">Declare selected player bankrupt</button><button class="danger" data-a="close">${armed ? "Tap again to close for everyone" : "Close room"}</button>`,
+      ),
     history: () =>
-      `<div class="c">${S.log.slice(0, 30).map(esc).join("<br>") || "No transactions yet."}</div>`,
+      `<div class="c log">${S.log.slice(0, 30).map(esc).join("<br>") || "No transactions yet."}</div><div class="g"><button data-a="undo">Undo</button><button data-a="leave">Leave room</button></div>`,
   };
   $("app").innerHTML =
-    `<div class="r"><span>Room <b>${code}</b></span><small>${esc(S.pl[me].n)}</small></div><div class="tabs">${tabs.map((t) => `<button class="${t === tab ? "on" : ""}" data-a="tab" data-t="${t}">${t[0].toUpperCase() + t.slice(1)}</button>`).join("")}</div>` +
-    auction() +
+    `<p class="room">Room <b>${code}</b></p>` +
     V[tab]() +
-    `<div class="g"><button data-a="undo">Undo</button><button data-a="leave">Leave room</button></div>`;
+    `<nav>${tabs.map((t) => `<button class="${t === tab ? "on" : ""}" data-a="tab" data-t="${t}">${icons[t]}<br>${t[0].toUpperCase() + t.slice(1)}</button>`).join("")}</nav>`;
   for (const k in keep) {
     const e = $(k);
     if (
@@ -211,13 +251,37 @@ function draw() {
     )
       e.value = keep[k];
   }
+  S.pl.forEach((p, i) => (last[i] = p.m));
   if ($("pp")) info();
   if ($("cr")) preview();
 }
 function auction() {
-  const u = S.auc;
-  if (!u) return "";
-  return `<div class="c"><div class="band" style="background:${G[P[u.i].g][0]}">Auction: ${P[u.i].n}</div><p>${u.p === undefined ? "No bids yet" : "Highest: $" + u.a + " by " + esc(name(u.p))}</p>${S.pl[me].out ? "" : `<input id="bid" type="number" inputmode="numeric" placeholder="Your bid"><button class="p" data-a="bid">Place bid</button>`}${banker() ? `<div class="g"><button data-a="asold">Sell to highest</button><button data-a="acancel">Cancel auction</button></div>` : ""}</div>`;
+  const u = S && S.auc;
+  $("auc").hidden = !u;
+  if (!u) {
+    $("bid").value = "";
+    return;
+  }
+  const p = P[u.i];
+  $("aname").textContent = p.n;
+  $("aname").style.background = G[p.g][0];
+  $("alist").textContent = "List price $" + p.c + ". You have $" + S.pl[me].m;
+  $("ahigh").textContent = "$" + (u.a || 0);
+  $("awho").textContent =
+    u.p === undefined ? "No bids yet" : name(u.p) + " is highest";
+  $("abid").hidden = !!S.pl[me].out;
+  $("aend").hidden = !banker();
+}
+function closed(msg) {
+  ref.off();
+  remember("", code, true);
+  S = ref = null;
+  me = -1;
+  undo = [];
+  last = {};
+  tab = "money";
+  draw();
+  say(msg);
 }
 function info() {
   const i = +$("pp").value,
@@ -324,12 +388,19 @@ function act(a) {
   } else if (a === "acancel") delete S.auc;
   else if (a === "asold") {
     const u = S.auc;
-    if (!u || u.p === undefined) return say("No bids yet.");
+    if (!u || u.p === undefined) {
+      note("Auction ended", "No bids on " + P[S.auc.i].n + ".");
+      delete S.auc;
+      return;
+    }
     if (S.pr[u.i] || S.pl[u.p].out)
       return say("Can’t sell. Cancel and restart.");
     if (!move(u.p, -1, u.a, "won auction, " + P[u.i].n)) return;
     S.pr[u.i] = { o: u.p, h: 0, x: false };
-    note("Sold", name(u.p) + " won " + P[u.i].n + " for $" + u.a);
+    note(
+      "🎉 " + name(u.p) + " wins!",
+      name(u.p) + " won " + P[u.i].n + " for $" + u.a,
+    );
     delete S.auc;
   } else if (a === "send")
     move(me, +$("t").value, Math.floor(+$("am").value), "transfer");
@@ -417,6 +488,7 @@ function change(fn) {
         after = JSON.stringify(S);
         if (after === before) return;
         S.rev = (S.rev || 0) + 1;
+        S.at = Date.now();
         return S;
       },
       (err, ok, sn) => {
@@ -443,6 +515,14 @@ function pop() {
   $("ph").textContent = n.h;
   $("pb").textContent = n.b;
   $("pop").hidden = false;
+  if (n.h.startsWith("🎉"))
+    for (let i = 0; i < 40; i++) {
+      const c = document.createElement("i");
+      c.className = "confetti";
+      c.style.cssText = `left:${Math.random() * 100}%;background:hsl(${i * 47},80%,55%);animation-delay:${Math.random()}s`;
+      document.body.append(c);
+      setTimeout(() => c.remove(), 3500);
+    }
   navigator.vibrate && navigator.vibrate(200);
 }
 async function enter(create) {
@@ -461,10 +541,23 @@ async function enter(create) {
     return say("Enter the 5-character room code.");
   ref = db.ref("rooms/" + code);
   seen = null;
-  if (create) await ref.set({ pl: [{ n, m: 1500 }], rev: 1, banker: n });
-  else if (!(await ref.get()).exists()) return say("No room with that code.");
+  if (create)
+    await ref.set({ pl: [{ n, m: 1500 }], rev: 1, banker: n, at: Date.now() });
+  else {
+    const r = (await ref.get()).val();
+    if (!r || expired(r)) {
+      if (r) await ref.remove();
+      remember(n, code, true);
+      draw();
+      return say(
+        r
+          ? "That room expired after 12 idle hours."
+          : "No room with that code.",
+      );
+    }
+  }
   ref.on("value", (s) => {
-    if (!s.val()) return;
+    if (!s.val()) return closed("The room was closed.");
     S = fix(s.val());
     me = S.pl.findIndex((p) => p.n === n);
     if (me >= 0) {
@@ -479,6 +572,7 @@ async function enter(create) {
     }
   });
   try {
+    remember(n, code);
     localStorage.setItem("banker-me", JSON.stringify({ n, code }));
   } catch (e) {}
   if (me >= 0) say("");
@@ -486,6 +580,29 @@ async function enter(create) {
 document.addEventListener("click", async (e) => {
   const a = e.target.dataset.a;
   if (!a) return;
+  if (a === "sec") {
+    sec = sec === e.target.dataset.t ? "" : e.target.dataset.t;
+    return draw();
+  }
+  if (a === "quick")
+    return ($("bid").value = ((S.auc && S.auc.a) || 0) + +e.target.dataset.t);
+  if (a === "rejoin") {
+    $("nm").value = e.target.dataset.n;
+    $("cd").value = e.target.dataset.c;
+    return enter(false).catch((err) =>
+      say("Connection problem: " + err.message),
+    );
+  }
+  if (a === "close") {
+    if (!banker()) return;
+    if (!armed) {
+      armed = true;
+      return draw();
+    }
+    armed = false;
+    return ref.remove();
+  }
+  armed = false;
   if (a === "tab") {
     tab = e.target.dataset.t;
     say("");
@@ -532,3 +649,7 @@ try {
     $("cd").value = s.code;
   }
 } catch (e) {}
+
+setInterval(() => {
+  if (ref && expired(S)) ref.remove();
+}, 60000);
