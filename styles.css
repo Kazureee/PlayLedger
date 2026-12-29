@@ -206,26 +206,6 @@ h1 {
   color: #fff;
   border: 0;
 }
-nav {
-  position: fixed;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  display: flex;
-  gap: 4px;
-  padding: 6px 8px calc(6px + env(safe-area-inset-bottom, 0px));
-  background: var(--card);
-  border-top: 4px solid var(--red);
-}
-nav button {
-  margin: 0;
-  padding: 6px;
-  font-size: 14px;
-}
-nav button.on {
-  background: var(--tx);
-  color: var(--bg);
-}
 #msg {
   bottom: 90px;
   z-index: 11;
@@ -445,4 +425,33 @@ button.p:active,
 #ask[hidden],
 #due[hidden] {
   display: none;
+}
+#app {
+  display: flex;
+  flex-direction: column;
+}
+.room {
+  order: -2;
+}
+nav {
+  order: -1;
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: flex;
+  gap: 4px;
+  padding: 6px 0;
+  background: var(--bg);
+}
+nav button {
+  margin: 0;
+  padding: 10px 4px;
+}
+nav button.on {
+  background: var(--tx);
+  color: var(--bg);
+}
+main {
+  min-height: 80vh;
+  padding-bottom: 110px;
 }

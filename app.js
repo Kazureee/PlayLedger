@@ -571,3 +571,28 @@ setInterval(() => {
 }, 60000);
 $("mute").textContent = muted ? "🔇" : "🔊";
 draw();
+
+// Swipe left or right to change tabs.
+let touch = null;
+document.addEventListener(
+  "touchstart",
+  (e) => {
+    const skip = !S || e.target.closest("input, select, #auc, #ask, #pop");
+    touch = skip ? null : e.touches[0];
+  },
+  { passive: true },
+);
+document.addEventListener("touchend", (e) => {
+  if (!touch || !S) return;
+  const dx = e.changedTouches[0].clientX - touch.clientX;
+  const dy = e.changedTouches[0].clientY - touch.clientY;
+  touch = null;
+  if (Math.abs(dx) < 70 || Math.abs(dx) < 2 * Math.abs(dy)) return;
+  const tabs = ["money", ...(banker() ? ["banker"] : []), "history"];
+  const next = tabs[tabs.indexOf(tab) + (dx < 0 ? 1 : -1)];
+  if (next) {
+    tab = next;
+    say("");
+    draw();
+  }
+});
