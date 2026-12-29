@@ -1,138 +1,42 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>PlayLedger</title>
-<meta name="claude:search" content="A phone banker for property-trading board games such as Monopoly. Players pay, collect, buy property, charge rent, build houses and mortgage, with balances and history saved on the device.">
-<style>
-:root{color-scheme:light;--bg:#f2f5f1;--card:#fff;--tx:#17221b;--mu:#66736a;--ac:#137a4b;--on:#fff;--ln:#d8e0da;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
-@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#101512;--card:#1a221d;--tx:#e8efe9;--mu:#98a89d;--ac:#3fbf82;--on:#06140c;--ln:#2d3a32}}
-:root[data-theme=dark]{color-scheme:dark;--bg:#101512;--card:#1a221d;--tx:#e8efe9;--mu:#98a89d;--ac:#3fbf82;--on:#06140c;--ln:#2d3a32}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:16px system-ui,sans-serif}
-main{max-width:520px;margin:auto;padding:14px}h1{font-size:22px}h2{font-size:15px;margin:20px 0 8px}
-.c{background:var(--card);border:1px solid var(--ln);border-radius:12px;padding:12px;margin:8px 0}
-.r{display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap}
-button,input,select{font:inherit;color:var(--tx);background:var(--card);border:1px solid var(--ln);border-radius:10px;padding:11px;min-width:0}
-input,select{width:100%;margin:4px 0}button.p{background:var(--ac);color:var(--on);border:0;font-weight:600}
-.g{display:grid;grid-template-columns:1fr 1fr;gap:8px}small{color:var(--mu)}
-.dot{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px}
-#msg{position:sticky;bottom:env(safe-area-inset-bottom,0px);background:var(--tx);color:var(--bg);padding:10px;border-radius:10px}#msg:empty{display:none}
-</style></head><body><main><h1>PlayLedger</h1><div id="app"></div><p id="msg" role="status"></p></main>
-<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
-<script>
-// PASTE YOUR FIREBASE CONFIG HERE
-const CONFIG={apiKey:"AIzaSyCJMHN8N6F0RUQCQZD7XbycEcKn0361sos",authDomain:"cashless-monopoly.firebaseapp.com",databaseURL:"https://cashless-monopoly-default-rtdb.asia-southeast1.firebasedatabase.app",projectId:"cashless-monopoly"};
-const G=[["#8b5a2b",50],["#7ec8e3",50],["#d94f9c",100],["#f08a24",100],["#d33",150],["#e8c51c",150],["#1f9d55",200],["#2451b5",200],["#555",0],["#999",0]];
-const P=`0|Mediterranean Ave|60|2,10,30,90,160,250
-0|Baltic Ave|60|4,20,60,180,320,450
-1|Oriental Ave|100|6,30,90,270,400,550
-1|Vermont Ave|100|6,30,90,270,400,550
-1|Connecticut Ave|120|8,40,100,300,450,600
-2|St. Charles Place|140|10,50,150,450,625,750
-2|States Ave|140|10,50,150,450,625,750
-2|Virginia Ave|160|12,60,180,500,700,900
-3|St. James Place|180|14,70,200,550,750,950
-3|Tennessee Ave|180|14,70,200,550,750,950
-3|New York Ave|200|16,80,220,600,800,1000
-4|Kentucky Ave|220|18,90,250,700,875,1050
-4|Indiana Ave|220|18,90,250,700,875,1050
-4|Illinois Ave|240|20,100,300,750,925,1100
-5|Atlantic Ave|260|22,110,330,800,975,1150
-5|Ventnor Ave|260|22,110,330,800,975,1150
-5|Marvin Gardens|280|24,120,360,850,1025,1200
-6|Pacific Ave|300|26,130,390,900,1100,1275
-6|North Carolina Ave|300|26,130,390,900,1100,1275
-6|Pennsylvania Ave|320|28,150,450,1000,1200,1400
-7|Park Place|350|35,175,500,1100,1300,1500
-7|Boardwalk|400|50,200,600,1400,1700,2000
-8|Reading Railroad|200|
-8|Pennsylvania Railroad|200|
-8|B. & O. Railroad|200|
-8|Short Line|200|
-9|Electric Company|150|
-9|Water Works|150|`.split("\n").map(l=>{const[g,n,c,r]=l.split("|");return{g:+g,n,c:+c,r:r.split(",").map(Number)}});
-let S=null,undo=[],armed=false,me=-1,ref=null,code="";
-const $=id=>document.getElementById(id),esc=s=>s.replace(/[&<>"]/g,c=>"&#"+c.charCodeAt(0)+";");
-const say=t=>$("msg").textContent=t;
-const name=i=>i<0?"Bank":S.pl[i].n;
-const snap=()=>{undo.push(JSON.stringify(S));if(undo.length>30)undo.shift()};
-function move(from,to,amt,why){
- if(!(amt>0))return say("Enter an amount above 0."),false;
- if(from===to)return say("Pick two different sides."),false;
- if(from>=0&&S.pl[from].m<amt)return say(name(from)+" only has $"+S.pl[from].m+". Sell houses or mortgage first."),false;
- if(from>=0)S.pl[from].m-=amt;if(to>=0)S.pl[to].m+=amt;
- S.log.unshift(`${name(from)} → ${name(to)}: $${amt} (${why})`);say(S.log[0]);return true}
-const group=g=>P.map((p,i)=>i).filter(i=>P[i].g===g);
-function rent(i,dice){
- const p=P[i],o=S.pr[i],own=group(p.g).filter(j=>S.pr[j]&&S.pr[j].o===o.o).length;
- if(o.x)return 0;
- if(p.g===8)return 25*2**(own-1);
- if(p.g===9)return dice*(own===2?10:4);
- return o.h?p.r[o.h]:p.r[0]*(own===group(p.g).length?2:1)}
-const one=i=>`<option value="${i}">${esc(S.pl[i].n)}</option>`;
-const all=()=>S.pl.map((p,i)=>p.out?'':one(i)).join("");
-const opts=()=>S.pl[me].out?'':one(me);
-function draw(){
- if(S&&me<0)return;
- if(!S){$("app").innerHTML=`<div class="c"><input id="nm" placeholder="Your name" maxlength="16"><button class="p" data-a="create">Create room</button><p><small>or join a friend</small></p><input id="cd" placeholder="Room code" maxlength="5"><button data-a="join">Join room</button></div>`;return}
- const keep={};document.querySelectorAll("#app select,#app input").forEach(e=>keep[e.id]=e.value);
- $("app").innerHTML=`<div class="c r"><span>Room code <b>${code}</b></span><small>You: ${esc(S.pl[me].n)}</small></div>`+S.pl.map((p,i)=>`<div class="c r"><b>${esc(p.n)}</b><b>${p.out?"Bankrupt":"$"+p.m}</b></div>`).join("")+
- `<h2>Send money</h2><div class="c"><div class="g"><label>From<select id="f">${opts()}<option value="-1">Bank</option></select></label><label>To<select id="t"><option value="-1">Bank</option>${all()}</select></label></div><input id="am" type="number" inputmode="numeric" placeholder="Amount"><div class="g"><button class="p" data-a="send">Send</button><button data-a="go">GO: +$200 to “To”</button></div></div>
- <h2>Property</h2><div class="c"><select id="pp">${P.map((p,i)=>{const o=S.pr[i];return`<option value="${i}">${p.n}${o?" – "+esc(name(o.o)):""}</option>`}).join("")}</select><div id="info"></div></div>
- <h2>History</h2><div class="c"><small>${S.log.slice(0,15).map(esc).join("<br>")||"No transactions yet."}</small></div>
- <div class="g"><button data-a="undo">Undo</button><button data-a="leave">Leave room</button></div>
- <div class="c"><select id="bk">${opts()}</select><button data-a="bust">Declare bankrupt (assets return to bank)</button></div>`;
- for(const k in keep){const e=$(k);if(e&&(e.tagName!=="SELECT"||[...e.options].some(o=>o.value===keep[k])))e.value=keep[k]}
- info()}
-function info(){
- const i=+$("pp").value,p=P[i],o=S.pr[i],dot=`<span class="dot" style="background:${G[p.g][0]}"></span>`;
- if(!o){$("info").innerHTML=`<p>${dot}Price $${p.c}</p><label>Buyer<select id="by">${opts()}</select></label><button class="p" data-a="buy">Buy</button>`;return}
- $("info").innerHTML=`<p>${dot}Owner: <b>${esc(name(o.o))}</b><br><small>${o.x?"Mortgaged, no rent":p.g===9?"Rent depends on dice":"Rent $"+rent(i,0)}${p.g<8?" · "+(o.h===5?"Hotel":o.h+" houses"):""}</small></p><label>Who landed here<select id="ld">${opts()}</select></label>${p.g===9?'<input id="dc" type="number" placeholder="Dice total">':''}<button class="p" data-a="rent">Pay rent</button><div class="g" style="margin-top:8px">${p.g<8?`<button data-a="build">Build ($${G[p.g][1]})</button><button data-a="sell">Sell house</button>`:''}<button data-a="mort">${o.x?"Unmortgage $"+Math.ceil(p.c*11/20):"Mortgage +$"+p.c/2}</button></div><label>Trade: new owner<select id="nw">${all()}</select></label><button data-a="give">Transfer deed</button>`}
-document.addEventListener("change",e=>{if(e.target.id==="pp")info()});
-function act(a){
- if(a==="never");
- else if(a==="send")move(+$("f").value,+$("t").value,Math.floor(+$("am").value),"transfer");
- else if(a==="go"){if(+$("t").value<0)return say("Choose a player in “To”.");move(-1,+$("t").value,200,"passed GO")}
- else if(a==="bust"){const b=me;if(S.pl[b].out)return;S.pl[b].out=true;S.pl[b].m=0;for(const k in S.pr)if(S.pr[k]&&S.pr[k].o===b)delete S.pr[k];S.log.unshift(name(b)+" went bankrupt");say(S.log[0])}
- else{const i=+$("pp").value,p=P[i],o=S.pr[i],g=group(p.g);
-  if(o&&o.o!==me&&["build","sell","mort","give"].includes(a))return say("Only the owner can do that.");
-  if(a==="buy"){const b=+$("by").value;if(move(b,-1,p.c,"bought "+p.n))S.pr[i]={o:b,h:0,x:false}}
-  else if(a==="rent"){const l=+$("ld").value,d=p.g===9?+$("dc").value:0;if(l===o.o)return say("That’s the owner.");if(o.x)return say("Mortgaged: no rent.");if(p.g===9&&!(d>=2&&d<=12))return say("Enter the dice total (2 to 12).");move(l,o.o,rent(i,d),"rent, "+p.n)}
-  else if(a==="build"){if(!g.every(j=>S.pr[j]&&S.pr[j].o===o.o&&!S.pr[j].x))return say("Own the whole color set, unmortgaged, first.");if(o.h>=5)return say("Already a hotel.");if(g.some(j=>S.pr[j].h<o.h))return say("Build evenly across the set.");if(move(o.o,-1,G[p.g][1],"built on "+p.n))S.pr[i].h++}
-  else if(a==="sell"){if(!o.h)return say("No houses here.");if(g.some(j=>S.pr[j]&&S.pr[j].h>o.h))return say("Sell evenly across the set.");if(move(-1,o.o,G[p.g][1]/2,"sold house, "+p.n))S.pr[i].h--}
-  else if(a==="mort"){if(o.x){if(move(o.o,-1,Math.ceil(p.c*11/20),"unmortgaged "+p.n))S.pr[i].x=false}else{if(g.some(j=>S.pr[j]&&S.pr[j].h))return say("Sell the houses in this set first.");if(move(-1,o.o,p.c/2,"mortgaged "+p.n))S.pr[i].x=true}}
-  else if(a==="give"){const n=+$("nw").value;if(g.some(j=>S.pr[j]&&S.pr[j].h))return say("Sell the houses in this set first.");S.pr[i].o=n;S.log.unshift(p.n+" transferred to "+name(n));say(S.log[0])}
- }
-}
-const fix=s=>(s.pr=s.pr||{},s.log=s.log||[],s.pl=s.pl||[],s);
-function change(fn){
- let before,after;
- return ref.transaction(cur=>{if(!cur)return cur;S=fix(cur);before=JSON.stringify(S);fn();after=JSON.stringify(S);if(after===before)return;S.rev=(S.rev||0)+1;return S},(err,ok,sn)=>{
-  if(sn&&sn.val()){S=fix(sn.val());draw()}
-  if(err)say("Couldn’t save. Check your connection.")},false).then(r=>({ok:r.committed,before,rev:S&&S.rev}))}
-let db;
-async function enter(create){
- const n=$("nm").value.trim();if(!n)return say("Type your name.");
- if(CONFIG.apiKey==="PASTE")return say("Add your Firebase config to this file first.");
- if(!db){firebase.initializeApp(CONFIG);db=firebase.database()}
- code=create?Math.random().toString(36).slice(2,7).toUpperCase():$("cd").value.trim().toUpperCase();
- if(!/^[A-Z0-9]{5}$/.test(code))return say("Enter the 5-character room code.");
- ref=db.ref("rooms/"+code);
- if(create)await ref.set({pl:[{n,m:1500}],rev:1});
- else if(!(await ref.get()).exists())return say("No room with that code.");
- ref.on("value",s=>{if(!s.val())return;S=fix(s.val());me=S.pl.findIndex(p=>p.n===n);if(me>=0)draw()});
- await change(()=>{if(!S.pl.some(p=>p.n===n)){if(S.pl.length>=8)return say("Room is full.");S.pl.push({n,m:1500})}});
- try{localStorage.setItem("banker-me",JSON.stringify({n,code}))}catch(e){}
- if(me>=0)say("")}
-document.addEventListener("click",async e=>{
- const a=e.target.dataset.a;if(!a)return;
- try{
- if(a==="create"||a==="join")await enter(a==="create");
- else if(a==="leave"){ref.off();S=null;ref=null;me=-1;undo=[];say("");draw()}
- else if(a==="undo"){const u=undo.pop();if(!u)return say("Nothing to undo.");await change(()=>{if(S.rev!==u.rev)return say("Someone else moved money since. Send it back instead.");S=fix(JSON.parse(u.before));S.rev=u.rev;say("Undone.")})}
- else{const r=await change(()=>act(a));if(r.ok){undo=[r];if(a==="send"&&$("am"))$("am").value=""}}
- }catch(err){say("Connection problem: "+err.message)}
-});
-draw();
-try{const s=JSON.parse(localStorage.getItem("banker-me"));if(s){$("nm").value=s.n;$("cd").value=s.code}}catch(e){}
-</script></body></html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width,initial-scale=1,viewport-fit=cover"
+    />
+    <title>PlayLedgerPH</title>
+    <meta
+      name="claude:search"
+      content="A phone banker for property-trading board games such as Monopoly. Players pay, collect, buy property, charge rent, build houses and mortgage, with balances and history saved on the device."
+    />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Jost:wght@400;600;800&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <main>
+      <h1>PlayLedgerPH</h1>
+      <div id="app"></div>
+      <p id="msg" role="status"></p>
+      <div id="pop" role="alertdialog" aria-labelledby="ph" hidden>
+        <div class="c">
+          <h2 id="ph"></h2>
+          <p id="pb"></p>
+          <button
+            class="p"
+            onclick="document.getElementById('pop').hidden=true"
+          >
+            OK
+          </button>
+        </div>
+      </div>
+    </main>
+    <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+    <script src="app.js"></script>
+  </body>
+</html>
