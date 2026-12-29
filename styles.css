@@ -391,3 +391,58 @@ button.p:active,
     display: none;
   }
 }
+
+#toast {
+  position: fixed;
+  top: calc(10px + env(safe-area-inset-top, 0px));
+  left: 12px;
+  right: 12px;
+  max-width: 450px;
+  margin: auto;
+  z-index: 10;
+  padding: 12px 14px;
+  background: #14231a;
+  color: #fff;
+  border: 2px solid #ffd54a;
+  border-radius: 12px;
+  font-weight: 600;
+  white-space: pre-line;
+  animation: rise 0.3s ease-out;
+}
+#toast[hidden] {
+  display: none;
+}
+
+#mute {
+  position: fixed;
+  top: calc(10px + env(safe-area-inset-top, 0px));
+  right: 8px;
+  width: auto;
+  padding: 6px 10px;
+  z-index: 6;
+}
+#ask {
+  position: fixed;
+  inset: 0;
+  z-index: 8;
+  overflow: auto;
+  background: #0f2218ee;
+  padding: 20px;
+  text-align: center;
+}
+#ask .c {
+  max-width: 400px;
+  margin: 40px auto;
+  animation: rise 0.3s ease-out;
+}
+#due {
+  position: fixed;
+  left: 12px;
+  right: 12px;
+  bottom: 90px;
+  z-index: 7;
+}
+#ask[hidden],
+#due[hidden] {
+  display: none;
+}

@@ -233,7 +233,7 @@ function draw() {
       fold(
         "room",
         "Room",
-        `<button data-a="bust">Declare selected player bankrupt</button><button class="danger" data-a="close">${armed ? "Tap again to close for everyone" : "Close room"}</button>`,
+        `<button data-a="end">End game and show ranking</button><button data-a="bust">Declare selected player bankrupt</button><button class="danger" data-a="close">${armed ? "Tap again to close for everyone" : "Close room"}</button>`,
       ),
     history: () =>
       `<div class="c log">${S.log.slice(0, 30).map(esc).join("<br>") || "No transactions yet."}</div><div class="g"><button data-a="undo">Undo</button><button data-a="leave">Leave room</button></div>`,
@@ -256,6 +256,7 @@ function draw() {
   if ($("cr")) preview();
 }
 function auction() {
+  asks();
   const u = S && S.auc;
   $("auc").hidden = !u;
   if (!u) {
@@ -294,7 +295,7 @@ function info() {
     return;
   }
   $("info").innerHTML =
-    `<div class="band" style="background:${G[p.g][0]}">${p.n}</div><p>${dot}Owner: <b>${esc(name(o.o))}</b><br><small>${o.x ? "Mortgaged, no rent" : p.g === 9 ? "Rent depends on dice" : "Rent $" + rent(i, 0)}${p.g < 8 ? " · " + (o.h === 5 ? "Hotel" : o.h + " houses") : ""}</small></p><label>Who landed here<select id="ld">${opts()}</select></label>${p.g === 9 ? '<input id="dc" type="number" placeholder="Dice total">' : ""}${p.g > 7 ? `<select id="cm"><option value="">Normal rent</option><option value="1">Chance card: ${p.g === 8 ? "double rent" : "10× dice"}</option></select>` : ""}<button class="p" data-a="rent">Pay rent</button><div class="g" style="margin-top:8px">${p.g < 8 ? `<button data-a="build">Build ($${G[p.g][1]})</button><button data-a="sell">Sell house</button>` : ""}<button data-a="mort">${o.x ? "Unmortgage $" + Math.ceil((p.c * 11) / 20) : "Mortgage +$" + p.c / 2}</button></div><label>Trade: new owner<select id="nw">${all()}</select></label><button data-a="give">Transfer deed</button>`;
+    `<div class="band" style="background:${G[p.g][0]}">${p.n}</div><p>${dot}Owner: <b>${esc(name(o.o))}</b><br><small>${o.x ? "Mortgaged, no rent" : p.g === 9 ? "Rent depends on dice" : "Rent $" + rent(i, 0)}${p.g < 8 ? " · " + (o.h === 5 ? "Hotel" : o.h + " houses") : ""}</small></p><label>Who landed here<select id="ld">${S.pl.map((x, k) => (x.out || k === o.o ? "" : one(k))).join("")}</select></label>${p.g === 9 ? '<input id="dc" type="number" placeholder="Dice total">' : ""}${p.g > 7 ? `<select id="cm"><option value="">Normal rent</option><option value="1">Chance card: ${p.g === 8 ? "double rent" : "10× dice"}</option></select>` : ""}<button class="p" data-a="rent">Request rent</button><div class="g" style="margin-top:8px">${p.g < 8 ? `<button data-a="build">Build ($${G[p.g][1]})</button><button data-a="sell">Sell house</button>` : ""}<button data-a="mort">${o.x ? "Unmortgage $" + Math.ceil((p.c * 11) / 20) : "Mortgage +$" + p.c / 2}</button></div><label>Trade: new owner<select id="nw">${all()}</select></label><button data-a="give">Transfer deed</button>`;
 }
 document.addEventListener("change", (e) => {
   const id = e.target.id;
@@ -305,6 +306,20 @@ document.addEventListener("input", (e) => {
   if (e.target.id === "cr") preview();
 });
 function act(a) {
+  if (a === "accept" || a === "decline") {
+    const q = S.reqs && S.reqs[askId];
+    if (!q || q.from !== me) return;
+    if (a === "accept") {
+      if (!move(me, q.to, q.amt, "rent, " + q.prop)) return;
+    } else
+      S.log.unshift(name(me) + " declined rent of $" + q.amt + " on " + q.prop);
+    delete S.reqs[askId];
+    return;
+  }
+  if (a === "end" || a === "resume") {
+    if (banker()) S.over = a === "end";
+    return;
+  }
   if (
     [
       "go",
@@ -419,7 +434,11 @@ function act(a) {
       p = P[i],
       o = S.pr[i],
       g = group(p.g);
-    if (o && o.o !== me && ["build", "sell", "mort", "give"].includes(a))
+    if (
+      o &&
+      o.o !== me &&
+      ["build", "sell", "mort", "give", "rent"].includes(a)
+    )
       return say("Only the owner can do that.");
     if (a === "buy") {
       const b = +$("by").value;
@@ -431,16 +450,22 @@ function act(a) {
       if (o.x) return say("Mortgaged: no rent.");
       if (p.g === 9 && !(d >= 2 && d <= 12))
         return say("Enter the dice total (2 to 12).");
-      move(
-        l,
-        o.o,
-        p.g > 7 && $("cm").value
-          ? p.g === 9
-            ? d * 10
-            : rent(i, 0) * 2
-          : rent(i, d),
-        "rent, " + p.n,
-      );
+      {
+        S.reqs = S.reqs || {};
+        S.reqs["r" + Date.now()] = {
+          from: l,
+          to: o.o,
+          amt:
+            p.g > 7 && $("cm").value
+              ? p.g === 9
+                ? d * 10
+                : rent(i, 0) * 2
+              : rent(i, d),
+          prop: p.n,
+        };
+        S.log.unshift(name(o.o) + " asked " + name(l) + " for rent on " + p.n);
+        say("Rent request sent.");
+      }
     } else if (a === "build") {
       if (!g.every((j) => S.pr[j] && S.pr[j].o === o.o && !S.pr[j].x))
         return say("Own the whole color set, unmortgaged, first.");
@@ -489,6 +514,17 @@ function change(fn) {
         if (after === before) return;
         S.rev = (S.rev || 0) + 1;
         S.at = Date.now();
+        const old = fix(JSON.parse(before));
+        if (
+          JSON.stringify(S.log) !== JSON.stringify(old.log) &&
+          (S.note && S.note.id) === (old.note && old.note.id)
+        )
+          S.tx = {
+            id: Date.now(),
+            t: S.log
+              .slice(0, Math.max(1, S.log.length - old.log.length))
+              .join("\n"),
+          };
         return S;
       },
       (err, ok, sn) => {
@@ -515,6 +551,7 @@ function pop() {
   $("ph").textContent = n.h;
   $("pb").textContent = n.b;
   $("pop").hidden = false;
+  sound(n.h.startsWith("🎉") ? [523, 659, 784, 1047] : [440, 660]);
   if (n.h.startsWith("🎉"))
     for (let i = 0; i < 40; i++) {
       const c = document.createElement("i");
@@ -539,8 +576,10 @@ async function enter(create) {
     : $("cd").value.trim().toUpperCase();
   if (!/^[A-Z0-9]{5}$/.test(code))
     return say("Enter the 5-character room code.");
+  await firebase.auth().signInAnonymously();
   ref = db.ref("rooms/" + code);
   seen = null;
+  seenTx = null;
   if (create)
     await ref.set({ pl: [{ n, m: 1500 }], rev: 1, banker: n, at: Date.now() });
   else {
@@ -563,6 +602,7 @@ async function enter(create) {
     if (me >= 0) {
       draw();
       pop();
+      toast();
     }
   });
   await change(() => {
@@ -580,6 +620,8 @@ async function enter(create) {
 document.addEventListener("click", async (e) => {
   const a = e.target.dataset.a;
   if (!a) return;
+  if (a === "accept" || a === "decline") askId = e.target.dataset.t;
+  if (a === "hide" || a === "show") return;
   if (a === "sec") {
     sec = sec === e.target.dataset.t ? "" : e.target.dataset.t;
     return draw();
@@ -627,6 +669,7 @@ document.addEventListener("click", async (e) => {
           return say("Someone else moved money since. Send it back instead.");
         S = fix(JSON.parse(u.before));
         S.rev = u.rev;
+        S.log.unshift(name(me) + " undid their last action");
         say("Undone.");
       });
     } else {
@@ -653,3 +696,85 @@ try {
 setInterval(() => {
   if (ref && expired(S)) ref.remove();
 }, 60000);
+
+let seenTx = null,
+  toastTimer;
+function toast() {
+  const x = S.tx;
+  if (seenTx === null) return (seenTx = x ? x.id : 0);
+  if (!x || x.id <= seenTx) return;
+  seenTx = x.id;
+  sound([880, 1320]);
+  $("toast").textContent = "💸 " + x.t;
+  $("toast").hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => ($("toast").hidden = true), 4500);
+}
+
+let askId = "",
+  lastAsk = "",
+  audio,
+  muted = false;
+try {
+  muted = localStorage.getItem("muted") === "1";
+} catch (e) {}
+function sound(notes) {
+  if (muted || !audio) return;
+  notes.forEach((f, i) => {
+    const o = audio.createOscillator(),
+      g = audio.createGain(),
+      t = audio.currentTime + i * 0.1;
+    o.frequency.value = f;
+    g.gain.setValueAtTime(0.15, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
+    o.connect(g).connect(audio.destination);
+    o.start(t);
+    o.stop(t + 0.2);
+  });
+}
+const worth = (k) =>
+  Object.entries(S.pr).reduce((sum, [i, o]) => {
+    if (!o || o.o !== k) return sum;
+    const p = P[i];
+    return sum + (o.x ? p.c / 2 : p.c) + o.h * G[p.g][1];
+  }, S.pl[k].m);
+function asks() {
+  let html = "";
+  if (S && S.over) {
+    const rank = S.pl
+      .map((p, k) => ({ n: p.n, w: p.out ? 0 : worth(k) }))
+      .sort((a, b) => b.w - a.w);
+    html = `<h2>Final ranking</h2>${rank.map((r, i) => `<p>${["🥇", "🥈", "🥉"][i] || i + 1 + "."} <b>${esc(r.n)}</b> $${r.w}</p>`).join("")}${banker() ? '<button data-a="resume">Back to game</button>' : ""}<button data-a="leave">Leave room</button>`;
+  } else if (S) {
+    const q = Object.entries(S.reqs || {}).find(([, q]) => q.from === me);
+    if (q) {
+      const [id, r] = q;
+      html = `<h2>Rent due</h2><p>${esc(name(r.to))} asks $${r.amt} for ${esc(r.prop)}. You have $${S.pl[me].m}.</p><button class="p" data-a="accept" data-t="${id}">Accept and pay</button><button data-a="decline" data-t="${id}">Decline</button><button data-a="hide">Raise money first</button>`;
+      if (id !== lastAsk) sound([660, 440]);
+      else if ($("ask").hidden)
+        html = `<button class="p" data-a="show">Rent due: $${r.amt}</button>`;
+      lastAsk = id;
+    }
+  }
+  const mini = html.includes('data-a="show"');
+  $("ask").hidden = !html || mini;
+  $("due").hidden = !mini;
+  $("ask").firstElementChild.innerHTML = mini ? "" : html;
+  $("due").innerHTML = mini ? html : "";
+}
+document.addEventListener("click", (e) => {
+  audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+  const a = e.target.dataset.a;
+  if (a === "hide" || a === "show") {
+    $("ask").hidden = a === "hide";
+    asks();
+  }
+  if (e.target.id === "mute") {
+    muted = !muted;
+    e.target.textContent = muted ? "🔇" : "🔊";
+    try {
+      localStorage.setItem("muted", muted ? "1" : "0");
+    } catch (err) {}
+  }
+});
+$("mute").textContent = muted ? "🔇" : "🔊";

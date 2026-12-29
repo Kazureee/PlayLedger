@@ -51,6 +51,10 @@
       </h1>
       <div id="app"></div>
       <p id="msg" role="status"></p>
+      <button id="mute" aria-label="Sound on or off"></button>
+      <div id="due" hidden></div>
+      <div id="ask" role="alertdialog" hidden><div class="c"></div></div>
+      <div id="toast" role="status" hidden></div>
       <div id="auc" role="dialog" aria-label="Auction" hidden>
         <div class="c">
           <h2 id="aname" class="band"></h2>
@@ -91,6 +95,7 @@
     </main>
     <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
     <script src="app.js"></script>
   </body>
 </html>
